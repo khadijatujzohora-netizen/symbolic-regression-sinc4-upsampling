@@ -1,3 +1,4 @@
+Cell-1
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -170,3 +171,15 @@ fig.savefig("performance_metrics.png")
 plt.close(fig)
 
 print("Done! Generated all 4 PNGs.")
+
+
+Cell-2
+from IPython.display import Image, display
+
+for fname in [
+    "maclaurin_comparison.png",
+    "quantum_wavefunction.png",
+    "exp_original.png",
+    "performance_metrics.png",
+]:
+  display(Image(filename=fname))
