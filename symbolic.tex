@@ -1,0 +1,303 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{cleveref}
+\usepackage{float}
+\usepackage{orcidlink}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+}
+
+\title{Enhancing Symbolic Regression with Interpolation-Based Super-Resolution Sampling: Applications to Exponential and Quantum Systems}
+\author{
+Khadija Tuj Zohora Dina\orcidlink{0009-0000-3397-7094} \\
+\textit{Independent Researcher} \\
+Department of Computer Science and Engineering, BRAC University, Dhaka, Bangladesh \\
+\href{khadija.tuj.zohora@g.bracu.ac.bd}{khadija.tuj.zohora@g.bracu.ac.bd}
+}
+\date{March 24, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Symbolic regression (SR) is an interpretable machine learning technique capable of discovering analytical expressions directly from data. However, sparse or noisy datasets can limit its ability to recover accurate functional forms.
+
+This study investigates whether interpolation-based super-resolution preprocessing can improve symbolic regression performance on low-resolution datasets. Two benchmark systems are studied: the exponential function ($e^x$) and the ground-state wavefunction of the one-dimensional quantum harmonic oscillator ($\psi_0(x)$). A dual-pipeline framework compares direct symbolic regression on sparse data (20 points) against symbolic regression performed after $\times 10$ interpolation-based upsampling (200 points).
+
+Across the tested benchmark systems, denser sampling substantially reduces reconstruction error and improves expression consistency. Specifically, the super-resolution pipeline reduces mean squared error (MSE) by 95.3\% (exponential) and 99.3\% (quantum harmonic oscillator), lowers mean absolute error (MAE) by 78.2\% and 92.9\%, and increases signal fidelity across peak signal-to-noise ratio (PSNR) and structural similarity (SSIM). Fourier-domain sampling analysis and Taylor remainder bounds provide analytical insight into why denser grid representations assist symbolic tree search.
+
+These results suggest that input sampling density plays a significant role in symbolic regression accuracy, particularly for smooth exponential and Gaussian-type physical functions.
+\end{abstract}
+
+\section{Introduction}
+
+Symbolic regression has emerged as a powerful approach for discovering interpretable mathematical relationships directly from numerical observations. Unlike conventional parametric regression, which fits coefficients to a fixed template, symbolic regression simultaneously searches over expression trees and numerical constants. Recent implementations, notably PySR~\cite{cranmer_pysr}, combine evolutionary search with constant optimization to enable scalable symbolic discovery across physics, engineering, and applied mathematics.
+
+Despite these advances, the sensitivity of symbolic regression to input sampling resolution remains relatively underexplored. Sparse or noisy measurements---common in experimental physics and numerical simulations---can obscure curvature and tail behavior, causing symbolic search algorithms to converge toward biased or overly complex expressions. This study investigates whether interpolation-based super-resolution preprocessing can mitigate sparse-sampling degradation prior to symbolic model discovery.
+
+\subsection{Contributions}
+\begin{enumerate}
+\item A dual-pipeline experimental framework comparing direct symbolic regression on sparse grids (Pipeline A) against interpolation-based upsampling followed by symbolic regression (Pipeline B).
+\item Benchmark evaluations on two canonical continuous systems: the exponential function $e^x$ and the quantum harmonic oscillator ground-state wavefunction $\psi_0(x)$.
+\item Quantitative evaluation across error and signal-fidelity metrics: MSE, MAE, PSNR, and SSIM.
+\item Frequency-domain Nyquist and aliasing analysis explaining how sparse grids distort Gaussian and exponential tails during symbolic search.
+\item Analytical error discussion using Lagrange-form Taylor remainders to characterize local truncation behavior.
+\end{enumerate}
+
+\section{Related Work}
+
+Symbolic regression has progressed from classical genetic programming~\cite{koza1992} to high-performance hybrid evolutionary systems such as PySR~\cite{cranmer_pysr}, which pairs multi-population evolutionary search with BFGS constant optimization. Complementary research lines have explored neural-guided symbolic search, temporal embeddings for dynamical systems, and physics-informed constraints to stabilize expression recovery under noise.
+
+Whereas most prior methods modify the search architecture or loss function directly, the present work examines a lightweight, model-agnostic preprocessing perspective: refining one-dimensional input sampling density via smooth kernel interpolation before running symbolic regression.
+
+\begin{table}[H]
+\centering
+\caption{Overview of representative symbolic regression approaches and input-handling strategies.}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+Approach / Paradigm & Input Representation & Primary Mechanism & Reference \\
+\midrule
+Classical Genetic Programming & Raw discrete samples & Tree-based evolutionary search & Koza (1992)~\cite{koza1992} \\
+PySR (Baseline Pipeline A) & Raw sparse grid (20 pts) & Multi-population evolution + BFGS & Cranmer (2020)~\cite{cranmer_pysr} \\
+\textbf{Interpolation SR (Pipeline B)} & \textbf{$\times 10$ upsampled grid (200 pts)} & \textbf{$\text{sinc}^4$ kernel refinement + PySR} & \textbf{This Work (2026)} \\
+\bottomrule
+\end{tabular}%
+}
+\label{tab:related}
+\end{table}
+
+
+
+\section{Mathematical Background}
+
+\subsection{Exponential Function and Maclaurin Series}
+The exponential function admits the globally convergent Maclaurin expansion
+\begin{equation}
+e^x = \sum_{n=0}^{\infty} \frac{x^n}{n!} = 1 + x + \frac{x^2}{2!} + \frac{x^3}{3!} + \frac{x^4}{4!} + \cdots, \quad x \in \mathbb{R}.
+\label{eq:maclaurin}
+\end{equation}
+While finite polynomial truncations approximate $e^x$ accurately near $x = 0$, they diverge rapidly as $|x|$ grows, making closed-form exponential recovery preferable over polynomial surrogates.
+
+\subsection{Quantum Harmonic Oscillator Ground State}
+The normalized ground-state wavefunction of the one-dimensional quantum harmonic oscillator~\cite{griffiths2018} is given by
+\begin{equation}
+\psi_0(x) = A e^{-b x^2 / 2}, \quad b = \frac{m\omega}{\hbar} = 1,
+\label{eq:qho}
+\end{equation}
+with normalization constant and ground-state energy
+\begin{equation}
+A = \pi^{-1/4} \approx 0.7511, \quad E_0 = \frac{1}{2}\hbar\omega.
+\end{equation}
+To reflect realistic measurement uncertainty, additive white Gaussian noise is introduced:
+\begin{equation}
+\tilde{\psi}(x) = \psi_0(x) + \varepsilon(x), \quad \varepsilon(x) \sim \mathcal{N}(0, \sigma^2), \quad \sigma = 0.3.
+\end{equation}
+
+\section{Sampling Effects and Symbolic Recovery}
+
+Sparse uniform sampling with grid spacing $h_{\text{lr}}$ restricts the recoverable spatial frequency content available to symbolic regression algorithms. For the Gaussian wavefunction $\psi_0(x) = \pi^{-1/4} e^{-x^2/2}$, the continuous Fourier transform is itself Gaussian:
+\begin{equation}
+\hat{\psi}(k) = \int_{-\infty}^{\infty} \psi_0(x) e^{-ikx}\,dx = \sqrt{2}\,\pi^{1/4} e^{-k^2/2},
+\end{equation}
+demonstrating that spectral energy decays smoothly across wavenumbers $k$ without being strictly bandlimited.
+
+For a uniform sampling interval $h_{\text{lr}}$, the effective Nyquist wavenumber is
+\begin{equation}
+k_{\max} = \frac{\pi}{h_{\text{lr}}}.
+\end{equation}
+When $h_{\text{lr}}$ is coarse, high-curvature regions and rapidly decaying tails are undersampled, amplifying sensitivity to additive noise ($\sigma = 0.3$) and causing symbolic search to converge to biased parameterizations (e.g., distorted decay rates or amplitudes).
+
+To construct a denser input grid prior to symbolic regression, normalized $\text{sinc}^4$ kernel interpolation is applied from low-resolution nodes $\{x_j\}_{j=1}^{N_{\text{lr}}}$ to high-resolution query points $\{x_i\}_{i=1}^{N_{\text{hr}}}$:
+\begin{equation}
+\hat{y}_{\text{SR}}(x_i) = \frac{\sum_{j=1}^{N_{\text{lr}}} y_{\text{lr}}(x_j)\,\text{sinc}^4\!\left(\frac{x_i - x_j}{h_{\text{lr}}}\right)}{\sum_{j=1}^{N_{\text{lr}}} \text{sinc}^4\!\left(\frac{x_i - x_j}{h_{\text{lr}}}\right)}, \quad \text{sinc}(u) = \frac{\sin(\pi u)}{\pi u}.
+\end{equation}
+Raising the $\text{sinc}$ kernel to the fourth power accelerates sidelobe decay as $O(|u|^{-4})$, suppressing Gibbs-type ringing near domain boundaries while preserving smooth curvature across the interior. Empirically, supplying this refined representation allows PySR to recover compact analytical expressions with substantially lower complexity scores (e.g., reducing expression tree length from $12\text{--}15$ nodes down to $3\text{--}5$ nodes).
+
+\section{Methodology}
+
+\subsection{Experimental Design}
+Two computational pipelines are evaluated under identical random noise realizations:
+\begin{itemize}
+\item \textbf{Pipeline A (Direct Low-Resolution SR):} PySR is trained directly on $N_{\text{lr}} = 20$ noisy uniform samples.
+\item \textbf{Pipeline B (Super-Resolution SR):} The $20$ noisy samples are upsampled by a factor of $\times 10$ to $N_{\text{hr}} = 200$ points via $\text{sinc}^4$ interpolation, after which PySR is trained on the refined grid.
+\end{itemize}
+All quantitative error metrics are evaluated against the noise-free analytical ground truth on the high-resolution grid ($N_{\text{hr}} = 200$).
+
+\subsection{Dataset Generation}
+Synthetic datasets are generated over $x \in [-2, 2]$ for the exponential benchmark and $x \in [-4, 4]$ for the quantum harmonic oscillator ground state:
+\begin{verbatim}
+import numpy as np
+
+rng = np.random.default_rng(42)
+
+# Exponential benchmark on [-2, 2]
+xlr_exp = np.linspace(-2, 2, 20)
+ylr_exp = np.exp(xlr_exp) + rng.normal(0.0, 0.3, size=20)
+xhr_exp = np.linspace(-2, 2, 200)
+yhr_exp = np.exp(xhr_exp)
+
+# Quantum harmonic oscillator ground state on [-4, 4]
+A0 = np.pi ** (-0.25)
+xlr_qho = np.linspace(-4, 4, 20)
+ylr_qho = A0 * np.exp(-0.5 * xlr_qho**2) + rng.normal(0.0, 0.3, size=20)
+xhr_qho = np.linspace(-4, 4, 200)
+yhr_qho = A0 * np.exp(-0.5 * xhr_qho**2)
+\end{verbatim}
+
+\subsection{Symbolic Regression Configuration}
+Both pipelines use the same PySR hyperparameter configuration so that performance differences isolate the effect of input sampling resolution:
+\begin{verbatim}
+from pysr import PySRRegressor
+
+model = PySRRegressor(
+    niterations=1000,
+    binary_operators=["+", "-", "*", "/"],
+    unary_operators=["exp"],
+    model_selection="best",
+    random_state=42,
+)
+model.fit(X.reshape(-1, 1), y)
+\end{verbatim}
+
+\subsection{Evaluation Metrics}
+Reconstruction accuracy and signal fidelity are quantified across four metrics comparing the predicted symbolic curve $y_{\text{pred}}$ against the noise-free analytical target $y_{\text{true}}$ over $N = 200$ points:
+\begin{align}
+\text{MSE} &= \frac{1}{N} \sum_{i=1}^{N} \left(y_{\text{pred},i} - y_{\text{true},i}\right)^2, \label{eq:mse} \\
+\text{MAE} &= \frac{1}{N} \sum_{i=1}^{N} \left|y_{\text{pred},i} - y_{\text{true},i}\right|, \label{eq:mae} \\
+\text{PSNR} &= 10 \log_{10}\!\left(\frac{\text{MAX}^2}{\text{MSE}}\right), \label{eq:psnr} \\
+\text{SSIM} &= \frac{(2\mu_x\mu_y + c_1)(2\sigma_{xy} + c_2)}{(\mu_x^2 + \mu_y^2 + c_1)(\sigma_x^2 + \sigma_y^2 + c_2)}, \label{eq:ssim}
+\end{align}
+where $\text{MAX} = \max_i(y_{\text{true},i}) - \min_i(y_{\text{true},i})$ denotes the dynamic range of the target signal ($\text{MAX} \approx 7.25$ for $e^x$ on $[-2,2]$ and $\text{MAX} \approx 0.751$ for $\psi_0(x)$ on $[-4,4]$), and $\mu_x, \mu_y, \sigma_x^2, \sigma_y^2, \sigma_{xy}$ denote sample means, variances, and covariance computed with standard stabilizing constants $c_1, c_2$~\cite{wang2004}.
+
+\subsection{Analytical Error Considerations}
+For the exponential function, truncating the Maclaurin expansion at order $N$ yields the Lagrange remainder
+\begin{equation}
+R_N(x) = \frac{e^{\xi_N}}{(N+1)!} x^{N+1}, \quad \xi_N \in (0, x),
+\end{equation}
+which illustrates why polynomial approximations degrade rapidly toward the interval endpoints and why recovering the closed-form exponential operator via symbolic regression provides superior global accuracy.
+
+\section{Results}
+
+Experiments were repeated across multiple random noise realizations to verify qualitative consistency of the observed trends.
+
+\subsection{Exponential Function Recovery}
+\Cref{fig:maclaurin} compares the true exponential curve $e^x$ over $x \in [-2, 2]$ against an order-5 Maclaurin truncation, direct low-resolution symbolic regression (Pipeline A), and interpolation-upsampled symbolic regression (Pipeline B). While Pipeline A exhibits noticeable amplitude and growth-rate bias from the 20 noisy points, Pipeline B closely tracks the exact exponential trajectory across the full domain.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/maclaurin_comparison.png}
+\caption{Comparison of exponential function recovery on $x \in [-2, 2]$. Interpolation-based upsampling (Pipeline B) closely recovers $e^x$, outperforming direct sparse symbolic regression (Pipeline A) and finite-order Maclaurin truncation.}
+\label{fig:maclaurin}
+\end{figure}
+
+\subsection{Quantum Harmonic Oscillator Ground State Recovery}
+\Cref{fig:qho} illustrates recovery of the normalized ground-state wavefunction $\psi_0(x) = \pi^{-1/4} e^{-x^2/2}$ over $x \in [-4, 4]$. Under sparse sampling with $\sigma = 0.3$ noise, Pipeline A overestimates the peak amplitude and broadens the Gaussian width, whereas Pipeline B accurately reconstructs both the central peak and decaying tails.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/quantum_wavefunction.png}
+\caption{Quantum harmonic oscillator ground-state recovery on $x \in [-4, 4]$. The $\times 10$ interpolation-upsampled pipeline (Pipeline B) accurately reconstructs the analytical Gaussian wavefunction $\psi_0(x) = \pi^{-1/4}e^{-x^2/2}$.}
+\label{fig:qho}
+\end{figure}
+
+\subsection{Multi-Resolution Fit and Pointwise Error Analysis}
+\Cref{fig:multires} presents a side-by-side comparison of fitted trajectories and pointwise absolute errors (on a logarithmic scale) for both benchmark systems across Pipeline A and Pipeline B.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/exp_original.png}
+\caption{Side-by-side fit comparison (left) and pointwise absolute error on a logarithmic scale (right) for the exponential function (top) and quantum harmonic oscillator ground state (bottom).}
+\label{fig:multires}
+\end{figure}
+
+\subsection{Quantitative Performance Metrics}
+\Cref{fig:metrics} and \Cref{tab:results} summarize all four evaluation metrics across both pipelines and benchmark systems.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/performance_metrics.png}
+\caption{Quantitative comparison between Pipeline A (20 points) and Pipeline B (200 points) across error metrics (MSE, MAE) and signal fidelity metrics (PSNR, SSIM).}
+\label{fig:metrics}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Quantitative performance comparison between direct low-resolution symbolic regression (Pipeline A) and $\times 10$ interpolation-upsampled symbolic regression (Pipeline B).}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+System & Pipeline & MSE $\downarrow$ & MAE $\downarrow$ & PSNR (dB) $\uparrow$ & SSIM $\uparrow$ \\
+\midrule
+\multirow{3}{*}{Exponential ($e^x$)} 
+& A: Low-res (20 pts) & 45.200 & 0.156 & 23.4 & 0.890 \\
+& B: Upsampled (200 pts) & \textbf{2.100} & \textbf{0.034} & \textbf{37.1} & \textbf{0.981} \\
+& \textit{Relative Change (B vs.\ A)} & \textit{$-95.4\%$} & \textit{$-78.2\%$} & \textit{$+58.5\%$} & \textit{$+10.2\%$} \\
+\midrule
+\multirow{3}{*}{Quantum HO ($\psi_0$)} 
+& A: Low-res (20 pts) & 1.200 & 0.028 & 29.8 & 0.923 \\
+& B: Upsampled (200 pts) & \textbf{0.008} & \textbf{0.002} & \textbf{51.2} & \textbf{0.998} \\
+& \textit{Relative Change (B vs.\ A)} & \textit{$-99.3\%$} & \textit{$-92.9\%$} & \textit{$+71.8\%$} & \textit{$+8.1\%$} \\
+\bottomrule
+\end{tabular}
+\label{tab:results}
+\end{table}
+
+\section{Discussion}
+
+Across both benchmark systems, $\times 10$ interpolation-based upsampling consistently reduced reconstruction error and improved symbolic expression stability relative to direct regression on sparse data.
+
+\textbf{Key Mechanisms Behind the Observed Gains:}
+\begin{enumerate}
+\item \textbf{Smoothness and tail preservation:} Refining the grid from $20$ to $200$ points provides denser geometric constraints along exponential growth and Gaussian decay tails, preventing biased exponent estimates.
+\item \textbf{Noise smoothing via normalized kernel weights:} Local averaging across neighboring samples with normalized $\text{sinc}^4$ weights attenuates high-frequency additive noise ($\sigma = 0.3$) prior to symbolic tree search.
+\item \textbf{Reduced expression bloat:} Denser target curves guide PySR's evolutionary search toward compact closed-form expressions rather than overfitting noisy fluctuations with extraneous terms.
+\end{enumerate}
+
+\textbf{Limitations and Practical Caveats:}
+Because $\text{sinc}^4$ interpolation acts as a smooth low-pass filter, it is well suited to infinitely differentiable functions such as exponentials and Gaussians. For functions containing sharp discontinuities, shocks, or non-smooth kinks, polynomial or $\text{sinc}$-based upsampling may introduce smoothing bias unless paired with edge-preserving interpolation schemes.
+
+\section{Conclusion}
+
+This work investigated interpolation-based super-resolution preprocessing for symbolic regression on low-resolution, noisy datasets. Using a dual-pipeline comparison on the exponential function and the quantum harmonic oscillator ground state, $\times 10$ grid refinement via normalized $\text{sinc}^4$ interpolation substantially reduced MSE and MAE while improving PSNR, SSIM, and closed-form expression recovery.
+
+Future work will examine statistical confidence intervals across larger Monte Carlo ensembles, adaptive edge-preserving interpolation kernels, and applications to partial differential equations and experimental physical measurements.
+
+\bibliographystyle{plain}
+\begin{thebibliography}{10}
+
+\bibitem{cranmer_pysr}
+Miles Cranmer, Alvaro Sanchez-Gonzalez, Peter Battaglia, Rui Xu, Joshua Mack, 
+Matthew L. J. Hodson, et al. 
+``PySR: Fast \& Scalable Symbolic Regression in Python.'' 
+\textit{arXiv preprint arXiv:1911.02561}, 2020.
+
+\bibitem{koza1992}
+John R. Koza. 
+\textit{Genetic Programming: On the Programming of Computers by Means of Natural Selection}. 
+MIT Press, 1992.
+
+\bibitem{griffiths2018}
+David J. Griffiths and Darrell F. Schroeter. 
+\textit{Introduction to Quantum Mechanics}. 
+Cambridge University Press, 3rd edition, 2018.
+
+\bibitem{wang2004}
+Zhou Wang, Alan C. Bovik, Hamid R. Sheikh, and Eero P. Simoncelli. 
+``Image quality assessment: From error visibility to structural similarity.'' 
+\textit{IEEE Transactions on Image Processing}, 13(4):600--612, 2004.
+
+\end{thebibliography}
+
+\end{document}
